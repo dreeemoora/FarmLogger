@@ -1,0 +1,134 @@
+# Builds FarmLogger.dll on a GitHub machine from the source in this repository,
+# inside a fixed version of GWToolbox++, and (when a version is given) publishes it as a
+# release with its SHA-256 checksum and a signed build attestation.
+# Anyone can check a downloaded DLL with:
+#   gh attestation verify FarmLogger.dll -R dreeemoora/FarmLogger
+
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, for example 1.0.0 (empty = build only, no release)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write      # create the release
+  id-token: write      # sign the attestation
+  attestations: write  # store the attestation
+
+env:
+  # GWToolbox++ master of 2026-10-04, the version the plugin was written against
+  TOOLBOX_COMMIT: 1ce867e5557622408132495b92766ba3e59c1b76
+  # vcpkg baseline used by that GWToolbox++ version (vcpkg-configuration.json)
+  VCPKG_COMMIT: 2b65c20fc66eda893aa15a15a453c3cf09500b19
+
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+    steps:
+      - name: Get the plugin source (this repository)
+        uses: actions/checkout@v4
+        with:
+          path: plugin
+
+      - name: Get GWToolbox++ at the pinned version
+        uses: actions/checkout@v4
+        with:
+          repository: gwdevhub/GWToolboxpp
+          ref: ${{ env.TOOLBOX_COMMIT }}
+          path: GWToolboxpp
+
+      - name: Cache vcpkg
+        id: cache-vcpkg-tool
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/vcpkg
+          key: vcpkg-tool-${{ runner.os }}-${{ env.VCPKG_COMMIT }}
+
+      - name: Install vcpkg
+        if: steps.cache-vcpkg-tool.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git
+          cd vcpkg
+          git checkout "$VCPKG_COMMIT"
+          ./bootstrap-vcpkg.bat
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/vcpkg-bincache
+          key: vcpkg-bin-${{ runner.os }}-${{ hashFiles('GWToolboxpp/vcpkg.json', 'GWToolboxpp/vcpkg-configuration.json', 'GWToolboxpp/vcpkg-overlays/**') }}
+          restore-keys: |
+            vcpkg-bin-${{ runner.os }}-
+
+      - name: Add the plugin to GWToolbox++
+        shell: bash
+        run: |
+          cp -r plugin/FarmLogger GWToolboxpp/plugins/FarmLogger
+          printf '\nadd_tb_plugin(FarmLogger)\n' >> GWToolboxpp/cmake/gwtoolboxdll_plugins.cmake
+
+      - name: Configure
+        shell: bash
+        working-directory: GWToolboxpp
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}\vcpkg
+          VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-bincache,readwrite"
+        run: cmake --preset=vcpkg -DGWTOOLBOX_BUILD_EXAMPLE_PLUGIN=OFF
+
+      - name: Build FarmLogger
+        shell: bash
+        working-directory: GWToolboxpp
+        env:
+          # PDB reference by file name only, no build-machine path inside the DLL
+          _LINK_: "/PDBALTPATH:%_PDB%"
+        run: cmake --build build --config RelWithDebInfo --target FarmLogger
+
+      - name: Checksum
+        shell: bash
+        run: |
+          mkdir out
+          cp GWToolboxpp/bin/RelWithDebInfo/FarmLogger.dll out/
+          cd out
+          sha256sum FarmLogger.dll | tee FarmLogger.dll.sha256
+
+      - name: Keep the build (Actions tab)
+        uses: actions/upload-artifact@v4
+        with:
+          name: FarmLogger
+          path: out/*
+
+      - name: Sign build attestation
+        if: inputs.version != ''
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: out/FarmLogger.dll
+
+      - name: Publish release
+        if: inputs.version != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          SUM=$(cut -d' ' -f1 out/FarmLogger.dll.sha256)
+          awk -v v="## ${VERSION}" '$0 == v {on = 1; next} /^## / {on = 0} on' plugin/CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then printf '\n---\n\n' >> notes.md; fi
+          cat >> notes.md <<EOF
+          Built by GitHub Actions from commit ${GITHUB_SHA} of this repository,
+          inside GWToolbox++ ${TOOLBOX_COMMIT}.
+          Build log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          SHA-256 of FarmLogger.dll:
+          \`${SUM}\`
+
+          Check that this DLL was built by GitHub from this repository:
+          \`gh attestation verify FarmLogger.dll -R ${GITHUB_REPOSITORY}\`
+          EOF
+          gh release create "v${VERSION}" out/FarmLogger.dll out/FarmLogger.dll.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Farm Logger ${VERSION}" --notes-file notes.md

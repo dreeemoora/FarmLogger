@@ -1,0 +1,8 @@
+# Build output and logs never belong here
+*.pdb
+*.obj
+*.ilk
+*.lib
+*.exp
+build/
+*.csv
