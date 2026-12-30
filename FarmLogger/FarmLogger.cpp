@@ -172,7 +172,7 @@ namespace {
 
     void OnAgentAdd(GW::HookStatus*, GW::Packet::StoC::AgentAdd* packet)
     {
-        if (g_instance && packet && packet->type == 4 && packet->unk3 == 0) {
+        if (g_instance && packet && packet->type == 4 && packet->flags == 0) {
             g_instance->OnItemDropped(packet->agent_type, packet->position);
         }
     }

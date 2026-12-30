@@ -19,6 +19,8 @@ It never plays for you, sends anything online, or changes the game.
 
 ## Installing
 
+Needs **GWToolbox++ 8.35 or newer** (for an older Toolbox, use release 1.0.0).
+
 1. If an older version is loaded in Toolbox, unload it first (Toolbox > Settings > Plugins).
 2. Download `FarmLogger.dll` from the latest release on the
    [Releases page](https://github.com/dreeemoora/FarmLogger/releases/latest) and copy it into your
@@ -135,12 +137,11 @@ Everything goes to `Documents\GWToolboxpp\<your Toolbox profile>\plugins\FarmLog
 The plugin is built inside a GWToolbox++ source checkout and uses the GWCA library that comes with it.
 
 **Requirements** (the same as GWToolbox++ itself, see its README)
-- Visual Studio 2026 (18.0+) with the **Desktop development with C++** workload
-  (v144 toolset, C++23, Windows 11 SDK).
-- CMake 3.29+ and vcpkg: both come with the **Developer PowerShell for VS**.
+- Python 3.9+ and [Node.js](https://nodejs.org/) (Toolbox builds its launcher page with it).
+- CMake 3.29+ and Ninja: `bootstrap.bat` installs them with winget when they are missing.
 - Git.
 
-**Steps** (all in a **Developer PowerShell for VS**)
+**Steps** (in PowerShell)
 
 1. Get GWToolbox++:
    ```
@@ -153,12 +154,11 @@ The plugin is built inside a GWToolbox++ source checkout and uses the GWCA libra
    ```cmake
    add_tb_plugin(FarmLogger)
    ```
-4. Configure (32-bit, this is what the preset does) and build only the plugin:
+4. Install the compiler (llvm-mingw, into the checkout) and configure, then build only the plugin:
    ```
-   cmake --preset=vcpkg
-   cmake --build build --config RelWithDebInfo --target FarmLogger
+   .\bootstrap.bat
+   cmake --build build\Windows\relwithdebinfo --target FarmLogger
    ```
-   Or `cmake --open build` and build the **FarmLogger** project in Visual Studio.
 5. The DLL is in `bin\RelWithDebInfo\FarmLogger.dll`. Install it as described in
    [Installing](#installing).
 
@@ -167,10 +167,10 @@ The plugin is built inside a GWToolbox++ source checkout and uses the GWCA libra
 | File | Content |
 |---|---|
 | `FarmLogger.h` / `.cpp` | The plugin: recording, CSV files, map shape and exits, the Toolbox window. |
-| `FarmPageTemplate.h` | The farm page (HTML, CSS, JavaScript), stored as raw string chunks under 16 KB each because of the MSVC string literal limit. The plugin fills in the data and writes the `.html` file. |
+| `FarmPageTemplate.h` | The farm page (HTML, CSS, JavaScript), stored as raw string chunks under 16 KB each. The plugin fills in the data and writes the `.html` file. |
 
 The release DLLs are built against GWToolbox++ commit
-[`1ce867e`](https://github.com/gwdevhub/GWToolboxpp/commit/1ce867e5557622408132495b92766ba3e59c1b76)
-(master of 4 October 2026); [`.github/workflows/build.yml`](.github/workflows/build.yml) does exactly
+[`860d11c`](https://github.com/gwdevhub/GWToolboxpp/commit/860d11c611a9c5ff19a2c29b35d251bef682aaf5)
+(release 8.35, 29 December 2026); [`.github/workflows/build.yml`](.github/workflows/build.yml) does exactly
 the steps above on a GitHub machine. If a newer Toolbox changes the plugin interface or GWCA, the plugin
 may need small changes to compile.

@@ -20,10 +20,8 @@ permissions:
   attestations: write  # store the attestation
 
 env:
-  # GWToolbox++ master of 2026-10-04, the version the plugin was written against
-  TOOLBOX_COMMIT: 1ce867e5557622408132495b92766ba3e59c1b76
-  # vcpkg baseline used by that GWToolbox++ version (vcpkg-configuration.json)
-  VCPKG_COMMIT: 2b65c20fc66eda893aa15a15a453c3cf09500b19
+  # GWToolbox++ 8.35 (2026-12-29), the version the plugin is written against
+  TOOLBOX_COMMIT: 860d11c611a9c5ff19a2c29b35d251bef682aaf5
 
 jobs:
   build:
@@ -41,52 +39,46 @@ jobs:
           repository: gwdevhub/GWToolboxpp
           ref: ${{ env.TOOLBOX_COMMIT }}
           path: GWToolboxpp
+          submodules: recursive
 
-      - name: Cache vcpkg
-        id: cache-vcpkg-tool
+      - name: Cache the compiler and vcpkg
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/vcpkg
-          key: vcpkg-tool-${{ runner.os }}-${{ env.VCPKG_COMMIT }}
-
-      - name: Install vcpkg
-        if: steps.cache-vcpkg-tool.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          git clone https://github.com/microsoft/vcpkg.git
-          cd vcpkg
-          git checkout "$VCPKG_COMMIT"
-          ./bootstrap-vcpkg.bat
+          path: |
+            GWToolboxpp/.toolchain
+            GWToolboxpp/.vcpkg
+          key: toolchain-${{ runner.os }}-${{ hashFiles('GWToolboxpp/scripts/llvm-mingw.version', 'GWToolboxpp/vcpkg-configuration.json', 'GWToolboxpp/scripts/toolchain.py') }}
 
       - name: Cache vcpkg packages
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/vcpkg-bincache
-          key: vcpkg-bin-${{ runner.os }}-${{ hashFiles('GWToolboxpp/vcpkg.json', 'GWToolboxpp/vcpkg-configuration.json', 'GWToolboxpp/vcpkg-overlays/**') }}
-          restore-keys: |
-            vcpkg-bin-${{ runner.os }}-
+          key: vcpkg-bin-${{ runner.os }}-${{ hashFiles('GWToolboxpp/vcpkg.json', 'GWToolboxpp/vcpkg-configuration.json', 'GWToolboxpp/vcpkg-overlays/**', 'GWToolboxpp/scripts/llvm-mingw.version') }}
 
       - name: Add the plugin to GWToolbox++
         shell: bash
         run: |
           cp -r plugin/FarmLogger GWToolboxpp/plugins/FarmLogger
-          printf '\nadd_tb_plugin(FarmLogger)\n' >> GWToolboxpp/cmake/gwtoolboxdll_plugins.cmake
+          # The second line keeps the build machine's folder out of the DLL (PDB file name only).
+          cat >> GWToolboxpp/cmake/gwtoolboxdll_plugins.cmake <<'EOF'
 
-      - name: Configure
+          add_tb_plugin(FarmLogger)
+          target_link_options(FarmLogger PRIVATE "LINKER:-Xlink=/pdbaltpath:%_PDB%")
+          EOF
+
+      - name: Install the compiler and configure
+        # GWToolbox++'s own setup script: llvm-mingw (checked against its SHA-256), vcpkg and the CMake configure.
         shell: bash
         working-directory: GWToolboxpp
         env:
-          VCPKG_ROOT: ${{ github.workspace }}\vcpkg
+          VCPKG_ROOT: ""
           VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-bincache,readwrite"
-        run: cmake --preset=vcpkg -DGWTOOLBOX_BUILD_EXAMPLE_PLUGIN=OFF
+        run: python scripts/bootstrap.py
 
       - name: Build FarmLogger
         shell: bash
         working-directory: GWToolboxpp
-        env:
-          # PDB reference by file name only, no build-machine path inside the DLL
-          _LINK_: "/PDBALTPATH:%_PDB%"
-        run: cmake --build build --config RelWithDebInfo --target FarmLogger
+        run: cmake --build build/Windows/relwithdebinfo --target FarmLogger
 
       - name: Checksum
         shell: bash
