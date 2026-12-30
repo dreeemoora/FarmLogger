@@ -65,6 +65,9 @@ jobs:
           add_tb_plugin(FarmLogger)
           target_link_options(FarmLogger PRIVATE "LINKER:-Xlink=/pdbaltpath:%_PDB%")
           EOF
+          # On Windows, CMake must find npm.cmd before the npm shell script, which it cannot run.
+          sed -i 's/NAMES npm npm\.cmd/NAMES npm.cmd npm/' GWToolboxpp/cmake/launcherpage.cmake
+          grep -q 'NAMES npm.cmd npm' GWToolboxpp/cmake/launcherpage.cmake
 
       - name: Install the compiler and configure
         # GWToolbox++'s own setup script: llvm-mingw (checked against its SHA-256), vcpkg and the CMake configure.

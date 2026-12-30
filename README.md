@@ -159,6 +159,8 @@ The plugin is built inside a GWToolbox++ source checkout and uses the GWCA libra
    .\bootstrap.bat
    cmake --build build\Windows\relwithdebinfo --target FarmLogger
    ```
+   If the configure stops with an error in `cmake/launcherpage.cmake`, change `NAMES npm npm.cmd` to
+   `NAMES npm.cmd npm` in that file and run `bootstrap.bat` again.
 5. The DLL is in `bin\RelWithDebInfo\FarmLogger.dll`. Install it as described in
    [Installing](#installing).
 
